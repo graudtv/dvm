@@ -295,7 +295,7 @@ def main():
     parser_reattach.add_argument('container')
     parser_reattach.add_argument('-r', '--root', action='store_true', help='attach as root user')
 
-    subparsers.add_parser('edit-config')
+    subparsers.add_parser('edit')
 
     args = parser.parse_args()
 
@@ -305,7 +305,7 @@ def main():
         parser.print_help(sys.stderr)
         sys.exit(1)
 
-    if args.command == 'edit-config':
+    if args.command == 'edit':
         editor = os.getenv('EDITOR', 'editor')
         os.execv(shutil.which(editor), [editor, DVM_CONF_FILE_PATH])
 
