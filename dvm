@@ -248,11 +248,21 @@ def start_container(cont):
         for cmd in cmds:
             run_command(cmd, verbose=True)
 
-def attach_to_container(cont, user=USER_NAME):
+def attach_to_container(cont, user):
+    exec_in_container(cont, cmd=['bash'], user=user, interactive=True, tty=True)
+
+def exec_in_container(cont, cmd, user, detach=False, interactive=False, tty=False):
     instance = get_instance_name(cont)
     auto_workdir = cont.get('auto-workdir', True)
-    workdir = ['-w', os.getcwd()] if auto_workdir else []
-    sys.exit(subprocess.run(['docker', 'exec'] + workdir + ['-it', '-u', user, instance, 'bash' ]).returncode)
+    docker_cmd = ['docker', 'exec', '-u', user]
+    docker_cmd += ['-w', os.getcwd()] if auto_workdir else []
+    docker_cmd += ['--detach'] if detach else []
+    docker_cmd += ['--interactive'] if interactive else []
+    docker_cmd += ['--tty'] if tty else []
+    docker_cmd += [instance]
+    docker_cmd += cmd
+    sys.exit(subprocess.run(docker_cmd).returncode)
+
 
 def remove_zombie(cont):
     instance = get_instance_name(cont)
@@ -277,25 +287,34 @@ def main():
     parser = argparse.ArgumentParser()
     subparsers = parser.add_subparsers(dest='command')
 
-    parser_start = subparsers.add_parser('start')
+    parser_start = subparsers.add_parser('start', help='start container')
     parser_start.add_argument('container')
 
-    parser_stop = subparsers.add_parser('stop')
+    parser_stop = subparsers.add_parser('stop', help='stop container')
     parser_stop.add_argument('container')
 
-    parser_status = subparsers.add_parser('list', aliases=['status'])
+    parser_status = subparsers.add_parser('list', aliases=['status'], help='list containers')
     parser_status.add_argument('container', nargs='?')
     parser_status.add_argument('-a', '--all', action='store_true', help='show disabled containers too', dest='show_disabled_containers')
 
-    parser_attach = subparsers.add_parser('attach')
+    parser_attach = subparsers.add_parser('attach', help='attach to container')
     parser_attach.add_argument('container')
     parser_attach.add_argument('-r', '--root', action='store_true', help='attach as root user')
 
-    parser_reattach = subparsers.add_parser('reattach')
+    parser_reattach = subparsers.add_parser('reattach', help='restart container and attach to it')
     parser_reattach.add_argument('container')
     parser_reattach.add_argument('-r', '--root', action='store_true', help='attach as root user')
 
-    subparsers.add_parser('edit')
+    exec_parser = subparsers.add_parser('exec', help='execute command in container')
+    exec_parser.add_argument('container')
+    exec_parser.add_argument('-r', '--root', action='store_true', help='execute as root user')
+    exec_parser.add_argument('-d', '--detach', action='store_true', help='detached mode: run command in the background')
+    exec_parser.add_argument('-i', '--interactive', action='store_true', help='keep STDIN open even if not attached')
+    exec_parser.add_argument('-t', '--tty', action='store_true', help='allocate a pseudo-TTY')
+    exec_parser.add_argument('cmd', help='command to execute')
+    exec_parser.add_argument('args', nargs=argparse.REMAINDER, help='optional command arguments')
+
+    subparsers.add_parser('edit', help='edit configuration file')
 
     args = parser.parse_args()
 
@@ -349,6 +368,12 @@ def main():
     if args.command == 'attach' or args.command == 'reattach':
         user = 'root' if args.root else USER_NAME
         attach_to_container(cont, user)
+    elif args.command == 'exec':
+        user = 'root' if args.root else USER_NAME
+        exec_in_container(cont, [args.cmd] + args.args, user=user,
+                detach=args.detach, interactive=args.interactive, tty=args.tty)
+    elif args.command != 'start':
+        raise RuntimeError(f"Internal error: unhandled command '{args.command}'")
     return 0
 
 if __name__ == "__main__":
